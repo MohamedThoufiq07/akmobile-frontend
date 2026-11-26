@@ -30,6 +30,7 @@ const OrderDetailPage = () => {
   const [error, setError] = useState(null);
   const [isRetrying, setIsRetrying] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -356,6 +357,29 @@ const OrderDetailPage = () => {
   const isPaid = paymentInfo.status === 'Completed' && order.orderStatus !== 'AwaitingPayment';
   const isCancelled = order.orderStatus === 'Cancelled';
   const paymentStatus = paymentInfo.status || 'Pending';
+  // Customers can cancel until the courier has picked the parcel up.
+  const canCancel = ['AwaitingPayment', 'Placed', 'Processing', 'Packed'].includes(order.orderStatus);
+
+  const handleCancelOrder = async () => {
+    if (!window.confirm('Are you sure you want to cancel this order?')) return;
+    setIsCancelling(true);
+    try {
+      const { data } = await api.post(`/orders/${order._id}/cancel`, {});
+      const refundStatus = data?.refund?.status;
+      if (refundStatus === 'Refunded') {
+        toast.success('Order cancelled. Your refund has been initiated.');
+      } else if (refundStatus === 'Failed') {
+        toast.success('Order cancelled. Your refund is being processed, we will contact you if needed.');
+      } else {
+        toast.success('Order cancelled.');
+      }
+      await fetchOrder(true);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not cancel this order. Please try again.');
+    } finally {
+      setIsCancelling(false);
+    }
+  };
 
   const getStepStatus = (stepName) => {
     if (!isPaid) return 'pending';
@@ -497,11 +521,44 @@ const OrderDetailPage = () => {
                         })}
                       </div>
 
-                      {/* Real Tracking Info Placeholder (Shiprocket structure) */}
-                      <div className="mt-8 pt-4 border-t border-slate-100 flex items-center gap-2.5 text-xs text-slate-500 bg-slate-50 p-3 rounded-xl">
-                        <FiTruck className="text-slate-400 shrink-0" size={16} />
-                        <span>Tracking details will be available once your order is shipped.</span>
-                      </div>
+                      {/* Shipment tracking (Shiprocket) */}
+                      {order.shipment?.awbCode ? (
+                        <div className="mt-8 pt-4 border-t border-slate-100 bg-slate-50 p-4 rounded-xl">
+                          <div className="flex items-start gap-3">
+                            <FiTruck className="text-brand-orange shrink-0 mt-0.5" size={18} />
+                            <div className="flex-1 text-sm">
+                              <p className="font-bold text-slate-900">
+                                {order.shipment.courierName || 'Courier partner'}
+                                {order.shipment.shippingStatus && (
+                                  <span className="ml-2 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-full px-2 py-0.5 align-middle">
+                                    {order.shipment.shippingStatus}
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-slate-600 mt-1">
+                                Tracking number (AWB):{' '}
+                                <span className="font-mono font-semibold text-slate-900">{order.shipment.awbCode}</span>
+                              </p>
+                              {order.shipment.trackingUrl && (
+                                <a
+                                  href={order.shipment.trackingUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-block mt-3 btn-primary py-2 px-4 text-xs font-bold"
+                                >
+                                  Track your parcel
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-8 pt-4 border-t border-slate-100 flex items-center gap-2.5 text-xs text-slate-500 bg-slate-50 p-3 rounded-xl">
+                          <FiTruck className="text-slate-400 shrink-0" size={16} />
+                          <span>Tracking details will be available once your order is shipped.</span>
+                          <span className="text-slate-400">We'll also email you every update.</span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -563,8 +620,8 @@ const OrderDetailPage = () => {
                     <span className="font-medium text-slate-900">{order.shippingPrice === 0 ? 'Free' : formatPrice(order.shippingPrice || 0)}</span>
                   </div>
                   <div className="flex justify-between items-center pt-2">
-                    <span className="font-bold text-slate-900">{isPaid ? 'Total Paid' : 'Amount Due'}</span>
-                    <span className={`text-xl font-bold ${isPaid ? 'text-brand-orange' : 'text-rose-600'}`}>
+                    <span className="font-bold text-slate-900">{isPaid ? 'Total Paid' : paymentStatus === 'Refunded' ? 'Total Refunded' : 'Amount Due'}</span>
+                    <span className={`text-xl font-bold ${isPaid || paymentStatus === 'Refunded' ? 'text-brand-orange' : 'text-rose-600'}`}>
                       {formatPrice(order.totalPrice || 0)}
                     </span>
                   </div>
@@ -582,6 +639,10 @@ const OrderDetailPage = () => {
                     {isPaid ? (
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
                         <FiCheckCircle size={12} /> Paid
+                      </span>
+                    ) : paymentStatus === 'Refunded' ? (
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-sky-700 bg-sky-100 px-2.5 py-0.5 rounded-full">
+                        <FiRefreshCw size={12} /> Refunded
                       </span>
                     ) : paymentStatus === 'Cancelled' ? (
                       <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 bg-rose-100 px-2.5 py-0.5 rounded-full">
@@ -609,6 +670,18 @@ const OrderDetailPage = () => {
                     </div>
                   )}
 
+                  {paymentInfo.refundStatus === 'Refunded' && (
+                    <p className="text-xs text-sky-700 bg-sky-50 border border-sky-100 rounded-lg p-2.5 mt-2">
+                      {formatPrice(paymentInfo.refundAmount || order.totalPrice || 0)} has been refunded to your original payment method.
+                      It usually reaches your account in 5-7 working days.
+                    </p>
+                  )}
+                  {isCancelled && paymentInfo.refundStatus === 'Failed' && (
+                    <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5 mt-2">
+                      Your refund is being processed. If you don't see it within a few days, please contact support.
+                    </p>
+                  )}
+
                   {!isPaid && !isCancelled && (
                     <button
                       onClick={handleRetryPayment}
@@ -616,6 +689,16 @@ const OrderDetailPage = () => {
                       className="w-full mt-3 btn-primary py-2 text-xs font-bold shadow-sm"
                     >
                       {isRetrying ? 'Opening Gateway...' : 'Retry Payment'}
+                    </button>
+                  )}
+
+                  {canCancel && (
+                    <button
+                      onClick={handleCancelOrder}
+                      disabled={isCancelling}
+                      className="w-full mt-2 py-2 text-xs font-bold rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+                    >
+                      {isCancelling ? 'Cancelling...' : 'Cancel Order'}
                     </button>
                   )}
                 </div>

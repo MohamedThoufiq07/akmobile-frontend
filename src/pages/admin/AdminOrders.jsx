@@ -10,9 +10,76 @@ import { TableSkeleton, PageSkeleton } from '../../components/ui/skeleton';
 
 const STATUSES = ['AwaitingPayment', 'Placed', 'Processing', 'Packed', 'Shipped', 'OutForDelivery', 'Delivered', 'Cancelled'];
 
-const OrderDetailModal = ({ order, onClose }) => {
+const SHIPPABLE = ['Placed', 'Processing', 'Packed'];
+
+const CANCELLABLE = ['AwaitingPayment', 'Placed', 'Processing', 'Packed'];
+
+const OrderDetailModal = ({ order: initialOrder, onClose, onChanged }) => {
+  const [order, setOrder] = useState(initialOrder);
   const paymentInfo = order.paymentInfo || {};
   const isPaid = paymentInfo.status === 'Completed';
+  const [shipment, setShipment] = useState(initialOrder.shipment || null);
+  const [creatingShipment, setCreatingShipment] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // Cancel / refund return a slim order (user is an id), so keep the populated customer.
+  const applyUpdated = (updated) => {
+    setOrder((prev) => ({ ...updated, user: prev.user }));
+    onChanged?.();
+  };
+
+  const handleCancel = async () => {
+    const paidOnline = paymentInfo.status === 'Completed' && paymentInfo.method === 'Razorpay';
+    const msg = paidOnline
+      ? 'Cancel this order? The courier shipment will be cancelled, stock returned and the customer refunded in full.'
+      : 'Cancel this order? The courier shipment (if any) will be cancelled and stock returned.';
+    if (!window.confirm(msg)) return;
+    setBusy(true);
+    try {
+      const { data } = await adminApi.put(`/orders/${order._id}/status`, { status: 'Cancelled' });
+      applyUpdated(data.order);
+      if (data.refund?.status === 'Failed') {
+        toast.error('Order cancelled, but the refund failed. Use "Retry refund".');
+      } else {
+        toast.success(data.refund?.status === 'Refunded' ? 'Order cancelled and refunded' : 'Order cancelled');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to cancel order');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRetryRefund = async () => {
+    setBusy(true);
+    try {
+      const { data } = await adminApi.post(`/orders/${order._id}/refund`);
+      applyUpdated(data.order);
+      toast.success('Refund issued');
+    } catch (err) {
+      toast.error(err.response?.data?.refund?.message || err.response?.data?.message || 'Refund failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateShipment = async () => {
+    setCreatingShipment(true);
+    try {
+      const { data } = await adminApi.post(`/shipping/orders/${order._id}/create-shipment/`);
+      setShipment({
+        awbCode: data.shipment.awbCode,
+        courierName: data.shipment.courierName,
+        trackingUrl: data.shipment.trackingUrl,
+        shippingStatus: data.shipment.shippingStatus,
+      });
+      toast.success('Shipment created');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to create shipment');
+    } finally {
+      setCreatingShipment(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
@@ -46,6 +113,72 @@ const OrderDetailModal = ({ order, onClose }) => {
                 {order.orderStatus}
               </span>
             </div>
+          </div>
+
+          {/* Cancel / refund */}
+          {(CANCELLABLE.includes(order.orderStatus) || order.orderStatus === 'Cancelled') && (
+            <div className="bg-slate-50 p-4 rounded-xl text-sm space-y-2">
+              <p className="text-xs font-semibold text-slate-500 uppercase">Cancellation &amp; Refund</p>
+              {CANCELLABLE.includes(order.orderStatus) && (
+                <button
+                  onClick={handleCancel}
+                  disabled={busy}
+                  className="py-2 px-4 text-sm font-bold rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+                >
+                  {busy ? 'Working...' : 'Cancel order'}
+                </button>
+              )}
+              {order.orderStatus === 'Cancelled' && paymentInfo.refundStatus === 'Refunded' && (
+                <p className="text-emerald-700">
+                  Refunded {formatPrice(paymentInfo.refundAmount || order.totalPrice || 0)}
+                  {paymentInfo.refundId ? ` (Razorpay ${paymentInfo.refundId})` : ''}
+                </p>
+              )}
+              {order.orderStatus === 'Cancelled' && paymentInfo.refundStatus === 'Failed' && (
+                <div className="space-y-2">
+                  <p className="text-rose-700">Refund failed: {paymentInfo.refundError || 'gateway error'}</p>
+                  <button
+                    onClick={handleRetryRefund}
+                    disabled={busy}
+                    className="btn-primary py-2 px-4 text-sm font-bold disabled:opacity-60"
+                  >
+                    {busy ? 'Working...' : 'Retry refund'}
+                  </button>
+                </div>
+              )}
+              {order.orderStatus === 'Cancelled' && !paymentInfo.refundStatus && (
+                <p className="text-slate-500">
+                  {paymentInfo.status === 'Completed' ? 'Refund pending.' : 'No payment to refund.'}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Shipment (Shiprocket) */}
+          <div className="bg-slate-50 p-4 rounded-xl text-sm">
+            <p className="text-xs font-semibold text-slate-500 uppercase mb-2">Shipment</p>
+            {shipment?.awbCode ? (
+              <div className="space-y-1">
+                <p className="text-slate-700">Courier: <span className="font-semibold">{shipment.courierName || '—'}</span></p>
+                <p className="text-slate-700">AWB: <span className="font-mono font-semibold">{shipment.awbCode}</span></p>
+                {shipment.shippingStatus && <p className="text-slate-700">Status: {shipment.shippingStatus}</p>}
+                {shipment.trackingUrl && (
+                  <a href={shipment.trackingUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+                    Open tracking page
+                  </a>
+                )}
+              </div>
+            ) : SHIPPABLE.includes(order.orderStatus) ? (
+              <button
+                onClick={handleCreateShipment}
+                disabled={creatingShipment}
+                className="btn-primary py-2 px-4 text-sm font-bold disabled:opacity-60"
+              >
+                {creatingShipment ? 'Creating shipment...' : 'Create shipment (Shiprocket)'}
+              </button>
+            ) : (
+              <p className="text-slate-500">No shipment. Orders can be shipped once they are placed and paid.</p>
+            )}
           </div>
 
           {/* Customer & shipping */}
@@ -123,6 +256,7 @@ const AdminOrders = () => {
   const [total, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState('');
   const [viewing, setViewing] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let ignore = false;
@@ -148,7 +282,7 @@ const AdminOrders = () => {
     return () => {
       ignore = true;
     };
-  }, [page, statusFilter]);
+  }, [page, statusFilter, reloadKey]);
 
   return (
     <>
@@ -232,7 +366,7 @@ const AdminOrders = () => {
         </div>
       )}
 
-      {viewing && <OrderDetailModal order={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <OrderDetailModal order={viewing} onClose={() => setViewing(null)} onChanged={() => setReloadKey((k) => k + 1)} />}
     </>
   );
 };
