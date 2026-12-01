@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import toast from 'react-hot-toast';
+import useLocalConfirm from '../../hooks/useLocalConfirm';
+import { useNotification } from '../../context/useNotification';
 import adminApi from '../../utils/adminApi';
 import { formatPrice } from '../../utils/formatPrice';
 import { formatISTDateTime } from '../../utils/dateFormatter';
@@ -24,6 +25,8 @@ const ghostBtn = 'py-2 px-4 text-sm font-bold rounded-lg border border-slate-300
  * -> for Cash on Delivery, record the manual UPI/bank refund.
  */
 const ReturnPanel = ({ orderId, onOrderUpdated }) => {
+  const notify = useNotification();
+  const { ask, dialog } = useLocalConfirm();
   const [ret, setRet] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -54,12 +57,12 @@ const ReturnPanel = ({ orderId, onOrderUpdated }) => {
       setRet(data.return);
       onOrderUpdated?.(data.order);
       if (data.refund?.status === 'Failed') {
-        toast.error('Item marked as received, but the refund failed. Use "Retry refund".');
+        notify.error('The item is marked as received, but the refund failed. Press "Retry refund".', 'Refund failed');
       } else {
-        toast.success(successMessage);
+        notify.success(successMessage);
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Action failed');
+      notify.error(err.response?.data?.message || 'Action failed');
     } finally {
       setBusy(false);
     }
@@ -72,6 +75,7 @@ const ReturnPanel = ({ orderId, onOrderUpdated }) => {
 
   return (
     <div className="bg-slate-50 p-4 rounded-xl text-sm space-y-3">
+      {dialog}
       <div className="flex items-center justify-between">
         <p className="text-xs font-semibold text-slate-500 uppercase">Return Request</p>
         <span className={`text-xs font-bold rounded-full px-2.5 py-0.5 ${STATUS_STYLES[ret.status] || 'bg-slate-100'}`}>
@@ -133,7 +137,7 @@ const ReturnPanel = ({ orderId, onOrderUpdated }) => {
               disabled={busy}
               onClick={() => {
                 if (!note.trim()) {
-                  toast.error('Write the reason for rejecting in the note box.');
+                  notify.error('Write the reason for rejecting in the note box.');
                   return;
                 }
                 run('reject', { note }, 'Return rejected');
@@ -165,11 +169,17 @@ const ReturnPanel = ({ orderId, onOrderUpdated }) => {
             </label>
             <button
               disabled={busy}
-              onClick={() => {
-                const msg = isCod
-                  ? 'Mark the item as received? You will then pay the customer manually.'
-                  : `Mark the item as received? ${formatPrice(ret.refundAmount || 0)} will be refunded to the customer through Razorpay.`;
-                if (window.confirm(msg)) run('receive', { restock }, 'Marked as received');
+              onClick={async () => {
+                const ok = await ask({
+                  title: 'Mark item as received?',
+                  message: isCod
+                    ? 'The return will be closed as received. You will then pay the customer by UPI / bank transfer yourself.'
+                    : `The customer will be refunded ${formatPrice(ret.refundAmount || 0)} through Razorpay right now. This cannot be undone.`,
+                  confirmText: isCod ? 'Yes, item received' : 'Yes, received & refund',
+                  cancelText: 'Not yet',
+                  variant: 'warning',
+                });
+                if (ok) run('receive', { restock }, 'Item marked as received');
               }}
               className={primaryBtn}
             >
@@ -203,7 +213,7 @@ const ReturnPanel = ({ orderId, onOrderUpdated }) => {
             disabled={busy}
             onClick={() => {
               if (!reference.trim()) {
-                toast.error('Enter the transfer reference first.');
+                notify.error('Enter the transfer reference first.');
                 return;
               }
               run('cod-refund', { reference }, 'Refund recorded');

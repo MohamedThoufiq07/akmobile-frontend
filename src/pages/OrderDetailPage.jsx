@@ -13,6 +13,8 @@ import { Reveal } from '../components/ui/animations';
 import { getValidImageUrl } from '../utils/imageHelper';
 import toast from 'react-hot-toast';
 import ReturnSection from '../components/orders/ReturnSection';
+import useLocalConfirm from '../hooks/useLocalConfirm';
+import { useNotification } from '../context/useNotification';
 import logo from '../assets/logo.png';
 
 const maskPaymentId = (pid) => {
@@ -32,6 +34,8 @@ const OrderDetailPage = () => {
   const [isRetrying, setIsRetrying] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
+  const notify = useNotification();
+  const { ask, dialog } = useLocalConfirm();
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
@@ -365,21 +369,32 @@ const OrderDetailPage = () => {
   const canCancel = ['AwaitingPayment', 'Placed', 'Processing', 'Packed'].includes(order.orderStatus);
 
   const handleCancelOrder = async () => {
-    if (!window.confirm('Are you sure you want to cancel this order?')) return;
+    const paidOnline = paymentInfo.status === 'Completed' && (paymentInfo.method || 'Razorpay') === 'Razorpay';
+    const confirmed = await ask({
+      title: 'Cancel this order?',
+      message: paidOnline
+        ? `Your order will be cancelled and ${formatPrice(order.totalPrice || 0)} will be refunded to your original payment method. The refund usually reaches your account in 5-7 working days.`
+        : 'Your order will be cancelled.',
+      confirmText: 'Yes, cancel order',
+      cancelText: 'Keep my order',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
+
     setIsCancelling(true);
     try {
       const { data } = await api.post(`/orders/${order._id}/cancel`, {});
       const refundStatus = data?.refund?.status;
       if (refundStatus === 'Refunded') {
-        toast.success('Order cancelled. Your refund has been initiated.');
+        notify.success('Your order is cancelled and your refund has been started.', 'Order cancelled');
       } else if (refundStatus === 'Failed') {
-        toast.success('Order cancelled. Your refund is being processed, we will contact you if needed.');
+        notify.warning('Your order is cancelled. Your refund is being processed, and we will contact you if needed.', 'Order cancelled');
       } else {
-        toast.success('Order cancelled.');
+        notify.success('Your order has been cancelled.', 'Order cancelled');
       }
       await fetchOrder(true);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not cancel this order. Please try again.');
+      notify.error(err.response?.data?.message || 'Could not cancel this order. Please try again.');
     } finally {
       setIsCancelling(false);
     }
@@ -415,6 +430,7 @@ const OrderDetailPage = () => {
 
   return (
     <>
+      {dialog}
       <Helmet>
         <title>Order Details | AK Mobiles</title>
       </Helmet>

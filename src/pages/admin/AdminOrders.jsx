@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { FiEye, FiX, FiCheckCircle, FiInfo } from 'react-icons/fi';
-import toast from 'react-hot-toast';
+import useLocalConfirm from '../../hooks/useLocalConfirm';
+import { useNotification } from '../../context/useNotification';
 import adminApi from '../../utils/adminApi';
 import { formatPrice } from '../../utils/formatPrice';
 import { STATUS_COLORS } from '../../utils/constants';
@@ -16,6 +17,8 @@ const SHIPPABLE = ['Placed', 'Processing', 'Packed'];
 const CANCELLABLE = ['AwaitingPayment', 'Placed', 'Processing', 'Packed'];
 
 const OrderDetailModal = ({ order: initialOrder, onClose, onChanged }) => {
+  const notify = useNotification();
+  const { ask, dialog } = useLocalConfirm();
   const [order, setOrder] = useState(initialOrder);
   const paymentInfo = order.paymentInfo || {};
   const isPaid = paymentInfo.status === 'Completed';
@@ -31,21 +34,27 @@ const OrderDetailModal = ({ order: initialOrder, onClose, onChanged }) => {
 
   const handleCancel = async () => {
     const paidOnline = paymentInfo.status === 'Completed' && paymentInfo.method === 'Razorpay';
-    const msg = paidOnline
-      ? 'Cancel this order? The courier shipment will be cancelled, stock returned and the customer refunded in full.'
-      : 'Cancel this order? The courier shipment (if any) will be cancelled and stock returned.';
-    if (!window.confirm(msg)) return;
+    const confirmed = await ask({
+      title: 'Cancel this order?',
+      message: paidOnline
+        ? `The courier shipment will be cancelled, the stock returned, and the customer refunded ${formatPrice(order.totalPrice || 0)} through Razorpay. This cannot be undone.`
+        : 'The courier shipment (if any) will be cancelled and the stock returned. This cannot be undone.',
+      confirmText: 'Yes, cancel order',
+      cancelText: 'Keep order',
+      variant: 'danger',
+    });
+    if (!confirmed) return;
     setBusy(true);
     try {
       const { data } = await adminApi.put(`/orders/${order._id}/status`, { status: 'Cancelled' });
       applyUpdated(data.order);
       if (data.refund?.status === 'Failed') {
-        toast.error('Order cancelled, but the refund failed. Use "Retry refund".');
+        notify.error('The order is cancelled, but the refund failed. Press "Retry refund".', 'Refund failed');
       } else {
-        toast.success(data.refund?.status === 'Refunded' ? 'Order cancelled and refunded' : 'Order cancelled');
+        notify.success(data.refund?.status === 'Refunded' ? 'Order cancelled and refunded.' : 'Order cancelled.');
       }
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to cancel order');
+      notify.error(err.response?.data?.message || 'Failed to cancel order');
     } finally {
       setBusy(false);
     }
@@ -56,9 +65,9 @@ const OrderDetailModal = ({ order: initialOrder, onClose, onChanged }) => {
     try {
       const { data } = await adminApi.post(`/orders/${order._id}/refund`);
       applyUpdated(data.order);
-      toast.success('Refund issued');
+      notify.success('Refund issued.');
     } catch (err) {
-      toast.error(err.response?.data?.refund?.message || err.response?.data?.message || 'Refund failed');
+      notify.error(err.response?.data?.refund?.message || err.response?.data?.message || 'Refund failed');
     } finally {
       setBusy(false);
     }
@@ -74,9 +83,9 @@ const OrderDetailModal = ({ order: initialOrder, onClose, onChanged }) => {
         trackingUrl: data.shipment.trackingUrl,
         shippingStatus: data.shipment.shippingStatus,
       });
-      toast.success('Shipment created');
+      notify.success('Shipment created.');
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to create shipment');
+      notify.error(err.response?.data?.message || 'Failed to create shipment');
     } finally {
       setCreatingShipment(false);
     }
@@ -84,6 +93,7 @@ const OrderDetailModal = ({ order: initialOrder, onClose, onChanged }) => {
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      {dialog}
       <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between p-5 border-b border-slate-100 shrink-0">
           <div>
@@ -260,6 +270,12 @@ const AdminOrders = () => {
   const [statusFilter, setStatusFilter] = useState('');
   const [viewing, setViewing] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // notify is a new object on every render; read it through a ref so the list does not reload.
+  const notify = useNotification();
+  const notifyRef = useRef(notify);
+  useEffect(() => {
+    notifyRef.current = notify;
+  });
 
   useEffect(() => {
     let ignore = false;
@@ -278,7 +294,7 @@ const AdminOrders = () => {
       })
       .catch((err) => {
         if (!ignore) {
-          toast.error(err.response?.data?.message || 'Failed to load orders');
+          notifyRef.current.error(err.response?.data?.message || 'Failed to load orders');
           setLoading(false);
         }
       });

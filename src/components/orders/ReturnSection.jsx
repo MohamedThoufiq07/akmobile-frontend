@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { FiRotateCcw, FiX } from 'react-icons/fi';
-import toast from 'react-hot-toast';
+import useLocalConfirm from '../../hooks/useLocalConfirm';
+import { useNotification } from '../../context/useNotification';
 import api from '../../utils/api';
 import { formatPrice } from '../../utils/formatPrice';
 import { formatISTDateTime } from '../../utils/dateFormatter';
@@ -18,6 +19,7 @@ const inputClass =
   'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/40';
 
 const ReturnRequestModal = ({ order, isCod, onClose, onDone }) => {
+  const notify = useNotification();
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
   const [payoutMode, setPayoutMode] = useState('upi');
@@ -30,7 +32,7 @@ const ReturnRequestModal = ({ order, isCod, onClose, onDone }) => {
   const submit = async (e) => {
     e.preventDefault();
     if (!reason) {
-      toast.error('Please choose a reason for the return.');
+      notify.error('Please choose a reason for the return.');
       return;
     }
     const body = { reason, note: note.trim() };
@@ -43,10 +45,10 @@ const ReturnRequestModal = ({ order, isCod, onClose, onDone }) => {
     setSubmitting(true);
     try {
       await api.post(`/orders/${order._id}/return`, body);
-      toast.success('Return request submitted. We will email you shortly.');
+      notify.success('We have received your return request. We will email you shortly.', 'Return requested');
       onDone();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not submit the return request.');
+      notify.error(err.response?.data?.message || 'Could not submit the return request.');
     } finally {
       setSubmitting(false);
     }
@@ -130,6 +132,8 @@ const ReturnRequestModal = ({ order, isCod, onClose, onDone }) => {
 const ReturnSection = ({ order, onChanged }) => {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const notify = useNotification();
+  const { ask, dialog } = useLocalConfirm();
   const ret = order.returnRequest;
   const isCod = (order.paymentInfo?.method || 'Razorpay') !== 'Razorpay';
   const deadline = order.returnDeadline ? new Date(order.returnDeadline) : null;
@@ -138,14 +142,21 @@ const ReturnSection = ({ order, onChanged }) => {
   if (!canRequest && !ret) return null;
 
   const cancelRequest = async () => {
-    if (!window.confirm('Cancel your return request?')) return;
+    const confirmed = await ask({
+      title: 'Cancel your return request?',
+      message: 'We will not collect the item and no refund will be made for this return.',
+      confirmText: 'Yes, cancel request',
+      cancelText: 'Keep request',
+      variant: 'warning',
+    });
+    if (!confirmed) return;
     setBusy(true);
     try {
       await api.post(`/orders/${order._id}/return/cancel`, {});
-      toast.success('Return request cancelled.');
+      notify.success('Your return request has been cancelled.', 'Return cancelled');
       onChanged();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not cancel the return request.');
+      notify.error(err.response?.data?.message || 'Could not cancel the return request.');
     } finally {
       setBusy(false);
     }
@@ -177,6 +188,7 @@ const ReturnSection = ({ order, onChanged }) => {
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+      {dialog}
       <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
         <FiRotateCcw className="text-brand-orange" /> Return
       </h3>

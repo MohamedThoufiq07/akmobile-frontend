@@ -4,12 +4,13 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 vi.mock('../../../utils/api', () => ({
   default: { post: vi.fn() },
 }));
-vi.mock('react-hot-toast', () => ({
-  default: { success: vi.fn(), error: vi.fn() },
+const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }));
+vi.mock('../../../context/useNotification', () => ({
+  useNotification: () => notify,
+  default: () => notify,
 }));
 
 import api from '../../../utils/api';
-import toast from 'react-hot-toast';
 import ReturnSection from '../ReturnSection';
 
 const future = () => new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString();
@@ -79,7 +80,7 @@ describe('ReturnSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Return this order' }));
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Defective' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit return request' }));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('The 7-day return window for this order has ended.'));
+    await waitFor(() => expect(notify.error).toHaveBeenCalledWith('The 7-day return window for this order has ended.'));
   });
 
   it('shows status messages for an existing return', () => {
@@ -100,5 +101,29 @@ describe('ReturnSection', () => {
 
     rerender(<ReturnSection order={baseOrder({ returnRequest: ret('Refunded') })} onChanged={() => {}} />);
     expect(screen.getByText(/original payment method/i)).toBeTruthy();
+  });
+
+  it('asks in a dialog before cancelling a return, and sends nothing until confirmed', async () => {
+    api.post.mockResolvedValue({ data: { success: true } });
+    const onChanged = vi.fn();
+    const requested = {
+      _id: 'r1', status: 'Requested', reasonLabel: 'Defective or not working', refundMethod: 'Razorpay',
+      refundAmount: 2, createdAt: new Date().toISOString(),
+    };
+    render(<ReturnSection order={baseOrder({ returnRequest: requested })} onChanged={onChanged} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel return request' }));
+    expect(await screen.findByText('Cancel your return request?')).toBeTruthy();
+    expect(api.post).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep request' }));
+    await waitFor(() => expect(screen.queryByText('Cancel your return request?')).toBeNull());
+    expect(api.post).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel return request' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, cancel request' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/orders/6b0827ab98ff8be7c2c16a26/return/cancel', {}));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(notify.success).toHaveBeenCalled();
   });
 });
