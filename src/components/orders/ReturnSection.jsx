@@ -15,6 +15,14 @@ const RETURN_REASONS = [
   { value: 'Other', label: 'Other' },
 ];
 
+const PACK_STEPS = [
+  'Pack the product in its original box with all accessories (charger, cable, earphones, manual).',
+  'Keep the invoice / bill and any freebies that came with it.',
+  'For mobiles, keep the IMEI sticker and seal intact on the box.',
+  'Wrap it tightly so it does not get damaged on the way.',
+  'Keep the parcel ready before the courier arrives. Do not hand over loose items.',
+];
+
 const inputClass =
   'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-orange/40';
 
@@ -202,6 +210,16 @@ const ReturnSection = ({ order, onChanged }) => {
           <p className="text-xs opacity-70 mt-2">
             Requested {formatISTDateTime(ret.createdAt)} · {ret.reasonLabel}
           </p>
+          {(ret.status === 'Requested' || ret.status === 'Approved') && (
+            <div className="mt-3 rounded-lg bg-white/70 border border-current/10 p-3">
+              <p className="font-bold mb-1">How to pack your return</p>
+              <ol className="list-decimal pl-5 space-y-0.5">
+                {PACK_STEPS.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            </div>
+          )}
           {ret.status === 'Requested' && (
             <button
               onClick={cancelRequest}
