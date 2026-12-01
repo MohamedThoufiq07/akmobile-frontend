@@ -23,45 +23,6 @@ import bannerAirpods from '../assets/banners/banner-airpods.png';
 import { getValidImageUrl } from '../utils/imageHelper';
 import ProductCardSkeleton from '../components/ui/skeleton/ProductCardSkeleton';
 
-// --- DEMO DATA ---
-const DEMO_PRODUCTS = [
-  {
-    id: 1, name: "iPhone 15 Pro Max", brand: "Apple",
-    price: 16, offer: 14, discount: 13,
-    rating: 4.8, reviews: 2341, tag: "HOT",
-    image: "https://img-prd-pim.poorvika.com/cdn-cgi/image/width=500,height=500,quality=75/product/Apple-iphone-15-pro-natural-titanium-512gb-Front-Back-View.png"
-  },
-  {
-    id: 2, name: "Samsung Galaxy S24 Ultra", brand: "Samsung",
-    price: 13, offer: 12, discount: 8,
-    rating: 4.9, reviews: 1820, tag: "NEW",
-    image: "https://static0.xdaimages.com/wordpress/wp-content/uploads/2024/01/galaxy-s24-ultra-1.png?q=50&fit=contain&w=420&dpr=1.5"
-  },
-  {
-    id: 3, name: "OnePlus 12", brand: "OnePlus",
-    price: 69, offer: 64, discount: 7,
-    rating: 4.6, reviews: 1240, tag: "HOT",
-    image: "https://image01-in.oneplus.net/media/202407/04/9052428d8c69bd8bb884c7913af5fa73.png"
-  },
-  {
-    id: 4, name: "Redmi Note 13 Pro+ 5G", brand: "Xiaomi",
-    price: 32, offer: 28, discount: 13,
-    rating: 4.5, reviews: 3100, tag: "SALE",
-    image: "https://i03.appmifile.com/789_item_in/04/07/2024/291d6375bb3ce600675227b27a29ac3c.png"
-  },
-  {
-    id: 5, name: "Vivo V30 Pro", brand: "Vivo",
-    price: 39, offer: 34, discount: 13,
-    rating: 4.4, reviews: 980, tag: "NEW",
-    image: "https://in-exstatic-vivofs.vivo.com/gdHFRinHEMrj3yPG/1709633883246/7e1e7e35082e2abf290ec7c423d4361f.png"
-  },
-  {
-    id: 6, name: "Realme 12 Pro+ 5G", brand: "Realme",
-    price: 28, offer: 25, discount: 11,
-    rating: 4.3, reviews: 760, tag: "SALE",
-    image: "https://img-prd-pim.poorvika.com/cdn-cgi/image/width=500,height=500,quality=75/product/realme-12-pro-5g-Navigator-beige-256gb-8gb-ram-front-back-view.png"
-  },
-];
 
 // E-Commerce Premium Hero Banner Sliders Array (pre-designed full banner images)
 const HERO_MARKETING_SLIDES = [
@@ -340,9 +301,7 @@ const HomePage = () => {
 
   const pad = (num) => String(num).padStart(2, '0');
 
-  const allCardProducts = realProducts.length > 0
-    ? realProducts.map(toCard)
-    : DEMO_PRODUCTS;
+  const allCardProducts = realProducts.map(toCard);
 
   const filteredProducts = filter === 'All'
     ? allCardProducts.slice(0, 12)

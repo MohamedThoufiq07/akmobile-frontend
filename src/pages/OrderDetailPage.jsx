@@ -12,6 +12,7 @@ import { OrderDetailSkeleton, PageSkeleton } from '../components/ui/skeleton';
 import { Reveal } from '../components/ui/animations';
 import { getValidImageUrl } from '../utils/imageHelper';
 import toast from 'react-hot-toast';
+import ReturnSection from '../components/orders/ReturnSection';
 import logo from '../assets/logo.png';
 
 const maskPaymentId = (pid) => {
@@ -357,6 +358,9 @@ const OrderDetailPage = () => {
   const isPaid = paymentInfo.status === 'Completed' && order.orderStatus !== 'AwaitingPayment';
   const isCancelled = order.orderStatus === 'Cancelled';
   const paymentStatus = paymentInfo.status || 'Pending';
+  // A returned / refunded order is finished: never offer "retry payment" for it.
+  const isRefunded = paymentStatus === 'Refunded';
+  const isReturned = order.orderStatus === 'Returned';
   // Customers can cancel until the courier has picked the parcel up.
   const canCancel = ['AwaitingPayment', 'Placed', 'Processing', 'Packed'].includes(order.orderStatus);
 
@@ -466,6 +470,10 @@ const OrderDetailPage = () => {
                   {isCancelled ? (
                     <div className="bg-rose-50 text-rose-600 p-4 rounded-xl font-semibold flex items-center justify-center gap-2">
                       <FiInfo size={20} /> Order Cancelled
+                    </div>
+                  ) : isReturned || isRefunded ? (
+                    <div className="bg-sky-50 text-sky-700 p-4 rounded-xl font-semibold flex items-center justify-center gap-2">
+                      <FiRefreshCw size={20} /> Order Returned{isRefunded ? ' and Refunded' : ''}
                     </div>
                   ) : !isPaid ? (
                     <div className="bg-amber-50 border border-amber-200 text-amber-800 p-5 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -682,7 +690,7 @@ const OrderDetailPage = () => {
                     </p>
                   )}
 
-                  {!isPaid && !isCancelled && (
+                  {!isPaid && !isCancelled && !isRefunded && !isReturned && (
                     <button
                       onClick={handleRetryPayment}
                       disabled={isRetrying}
@@ -703,6 +711,9 @@ const OrderDetailPage = () => {
                   )}
                 </div>
               </Reveal>
+
+              {/* Return (delivered orders) */}
+              <ReturnSection order={order} onChanged={() => fetchOrder(true)} />
 
               {/* Shipping Address */}
               <Reveal delay={0.15} className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">

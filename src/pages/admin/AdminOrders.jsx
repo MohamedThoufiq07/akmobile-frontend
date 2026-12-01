@@ -6,9 +6,10 @@ import { formatPrice } from '../../utils/formatPrice';
 import { STATUS_COLORS } from '../../utils/constants';
 import { formatISTDateTime } from '../../utils/dateFormatter';
 import { Reveal } from '../../components/ui/animations';
+import ReturnPanel from '../../components/admin/ReturnPanel';
 import { TableSkeleton, PageSkeleton } from '../../components/ui/skeleton';
 
-const STATUSES = ['AwaitingPayment', 'Placed', 'Processing', 'Packed', 'Shipped', 'OutForDelivery', 'Delivered', 'Cancelled'];
+const STATUSES = ['AwaitingPayment', 'Placed', 'Processing', 'Packed', 'Shipped', 'OutForDelivery', 'Delivered', 'Returned', 'Cancelled'];
 
 const SHIPPABLE = ['Placed', 'Processing', 'Packed'];
 
@@ -114,6 +115,8 @@ const OrderDetailModal = ({ order: initialOrder, onClose, onChanged }) => {
               </span>
             </div>
           </div>
+
+          {order.returnRequest && <ReturnPanel orderId={order._id} onOrderUpdated={applyUpdated} />}
 
           {/* Cancel / refund */}
           {(CANCELLABLE.includes(order.orderStatus) || order.orderStatus === 'Cancelled') && (
@@ -261,7 +264,8 @@ const AdminOrders = () => {
   useEffect(() => {
     let ignore = false;
     const params = new URLSearchParams({ page: String(page), limit: '15' });
-    if (statusFilter) params.set('status', statusFilter);
+    if (statusFilter === 'RETURNS_OPEN') params.set('returns', 'open');
+    else if (statusFilter) params.set('status', statusFilter);
 
     adminApi.get(`/orders?${params.toString()}`)
       .then(({ data }) => {
@@ -296,6 +300,7 @@ const AdminOrders = () => {
         >
           <option value="">All Fulfilment Statuses</option>
           {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          <option value="RETURNS_OPEN">Returns needing action</option>
         </select>
       </div>
 
@@ -345,6 +350,11 @@ const AdminOrders = () => {
                         <span className={`inline-block text-xs font-bold rounded-full px-2.5 py-1 ${STATUS_COLORS[order.orderStatus] || 'bg-slate-100 text-slate-800'}`}>
                           {order.orderStatus}
                         </span>
+                        {order.returnRequest && ['Requested', 'Approved', 'Received'].includes(order.returnRequest.status) && (
+                          <span className="ml-2 inline-block text-[10px] font-bold rounded-full px-2 py-0.5 bg-amber-100 text-amber-800 align-middle">
+                            Return {order.returnRequest.status}
+                          </span>
+                        )}
                       </td>
                       <td className="p-4 text-right">
                         <button onClick={() => setViewing(order)} className="p-2 text-slate-500 hover:text-brand-blue hover:bg-blue-50 rounded-lg" title="View details"><FiEye size={16} /></button>
